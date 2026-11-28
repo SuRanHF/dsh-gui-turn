@@ -45,7 +45,7 @@
   "author": "SuRanHF",
   "repository": {
     "type": "git",
-    "url": "https://github.com/SuRanHF/dsh-gui-turn.git"
+    "url": "git+https://github.com/SuRanHF/dsh-gui-turn.git"
   },
   "homepage": "https://github.com/SuRanHF/dsh-gui-turn#readme",
   "bugs": {
