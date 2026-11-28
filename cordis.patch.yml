@@ -1,0 +1,11 @@
+# 把本插件挂进某个 DSH profile 的 cordis.patch.yml 里。
+#
+# name 支持两种写法：
+#   1) 本地路径（推荐，克隆到哪就填哪）： name: "file:///C:/path/to/dsh-gui-turn/index.js"
+#   2) 包名（npm link 或放进 profile 的 node_modules 之后）： name: "dsh-gui-turn"
+#
+# 挂载后桌面端会注册 POST /gui-turn/turn，
+# 并在 $DSH_HOME 下写出 gui-turn.endpoint.json 供外部进程发现端口。
+- insert:
+    - id: dsh-gui-turn
+      name: "dsh-gui-turn"

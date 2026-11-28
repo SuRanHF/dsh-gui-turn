@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Desktop turn bridge",
+    "description": "Lets another process hand one conversation turn to this app, so the desktop owns the session write handle and the reply appears in the UI."
+  }
+}
