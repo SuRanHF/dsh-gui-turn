@@ -1,0 +1,37 @@
+# dsh-gui-turn
+
+> dsh-gui-turn 是一个 DeepSeek Harness（DSH）桌面端插件，把「跑一整轮 agent 对话」暴露为本机 loopback HTTP 接口 `POST /gui-turn/turn`。外部进程（QQ/Discord 机器人、定时脚本、CLI）可以用它复用桌面端已配置的模型、人设与 MCP 工具，回答同时出现在桌面界面并以 JSON 返回。
+
+## 关键事实
+
+- 宿主：DeepSeek Harness 桌面端（Electron），需要 `webServer`、`sessionController`、`workspaceRegistry` 三个服务。
+- 接口：`POST http://127.0.0.1:<port>/gui-turn/turn`，JSON body，上限 4 MiB。
+- 端点发现：`$DSH_HOME/gui-turn.endpoint.json` 内含 `{origin, pid, at}`。
+- 只接受 loopback 调用（`127.0.0.1` / `::1`），跨源与远端一律 `403`。
+- 工具默认不放行：不传 `allowedTools` 时只有本轮 MCP 工具可见。
+- 每轮资源在 `finally` 释放，人设、MCP 连接、工具白名单不跨轮残留。
+- 语言：JavaScript（ESM），无第三方依赖；许可证 MIT。
+- 不支持 headless / CLI profile（没有 `webServer`）。
+
+## 文档
+
+- [README（中文）](https://github.com/SuRanHF/dsh-gui-turn/blob/main/README.md)：定位、安装、完整 API、安全模型、FAQ。
+- [README (English)](https://github.com/SuRanHF/dsh-gui-turn/blob/main/README.en.md)：same content in English.
+- [Node 调用示例](https://github.com/SuRanHF/dsh-gui-turn/blob/main/examples/node-turn.mjs)：端点发现 + 发起一轮。
+- [PowerShell 示例](https://github.com/SuRanHF/dsh-gui-turn/blob/main/examples/curl.ps1)：最简调用。
+
+## 适用场景
+
+1. QQ / Discord / Telegram 机器人借用桌面端的模型与人设回答一轮。
+2. 桌面端占用会话导致 headless 子进程报 `already owned by an active write handle` 时，改由桌面端自己跑。
+3. 给机器人临时挂几个 MCP 工具，用完即走。
+
+## 不适用
+
+- 只需要一个独立 MCP server。
+- 没有桌面端（headless / CLI）。
+- 想暴露到公网。
+
+## 相关名词
+
+DeepSeek Harness、DSH、DSH 插件、DeepSeek 插件、cordis 插件、MCP、agent turn、桌面端自动化、QQ 机器人、loopback HTTP、sessionController、webServer。
