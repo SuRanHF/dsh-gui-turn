@@ -59,21 +59,37 @@
 
 ## 安装
 
-1. 克隆到任意目录：
+### 方式一：npm（推荐）
 
-   ```bash
-   git clone https://github.com/SuRanHF/dsh-gui-turn.git
-   ```
+```bash
+dsh plugin --profile desktop add dsh-gui-turn
+```
 
-2. 在你的 DSH profile 的 `cordis.patch.yml` 里挂上它（绝对路径）：
+或者先装进 profile 的依赖，再用包名挂载：
 
-   ```yaml
-   - insert:
-       - id: dsh-gui-turn
-         name: "file:///C:/path/to/dsh-gui-turn/index.js"
-   ```
+```bash
+npm i dsh-gui-turn
+```
 
-   也可以放进 profile 的 `node_modules` 后用包名 `dsh-gui-turn` 引用。
+```yaml
+- insert:
+    - id: dsh-gui-turn
+      name: "dsh-gui-turn"
+```
+
+### 方式二：本地克隆（适合改代码）
+
+```bash
+git clone https://github.com/SuRanHF/dsh-gui-turn.git
+```
+
+然后在 profile 的 `cordis.patch.yml` 里用绝对路径挂载：
+
+```yaml
+- insert:
+    - id: dsh-gui-turn
+      name: "file:///C:/path/to/dsh-gui-turn/index.js"
+```
 
 3. 重启桌面端，确认端点文件生成：
 

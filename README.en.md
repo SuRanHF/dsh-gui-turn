@@ -32,11 +32,31 @@ external process  ->  POST /gui-turn/turn  ->  dsh-gui-turn
 
 ## Install
 
+### From npm (recommended)
+
+```bash
+dsh plugin --profile desktop add dsh-gui-turn
+```
+
+Or install it as a profile dependency and mount by package name:
+
+```bash
+npm i dsh-gui-turn
+```
+
+```yaml
+- insert:
+    - id: dsh-gui-turn
+      name: "dsh-gui-turn"
+```
+
+### From source (for hacking on it)
+
 ```bash
 git clone https://github.com/SuRanHF/dsh-gui-turn.git
 ```
 
-In your DSH profile's `cordis.patch.yml`:
+Then mount it by absolute path in your profile's `cordis.patch.yml`:
 
 ```yaml
 - insert:
