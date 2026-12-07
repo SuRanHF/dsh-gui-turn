@@ -1,9 +1,12 @@
 {
   "name": "dsh-gui-turn",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Run one full DeepSeek Harness desktop agent turn from any local process over a loopback HTTP route - per-turn persona, per-turn MCP servers, fail-closed tool allow-list.",
   "type": "module",
   "main": "index.js",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",

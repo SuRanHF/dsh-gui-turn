@@ -27,8 +27,8 @@ external process  ->  POST /gui-turn/turn  ->  dsh-gui-turn
 - **Tools denied by default.** Without `allowedTools`, only the tools registered by this turn's `mcpServers` stay visible; the app's global tools (shell, files, plugin manager, …) are masked by `restrict()`.
 - **Per-turn persona.** `systemPrompt` is added as a system prompt section at order 120 with `interpolate: false`.
 - **MCP on demand.** Each `mcpServers` entry maps straight onto `dsh-mcp-client` config (stdio or URL) and is torn down when the turn ends.
-- **Endpoint discovery.** The plugin writes `{origin, pid, at}` to `$DSH_HOME/gui-turn.endpoint.json`, so a restart on a new port needs no reconfiguration.
-- **Loopback only.** Callers whose `remoteAddress` is not `127.0.0.1` / `::1` get `403`; a mismatched `Origin` header is refused as well.
+- **Endpoint discovery & secret.** The plugin writes `{origin, token, pid, at}` (`0600`) to `$DSH_HOME/gui-turn.endpoint.json`, so restarts on a new port need no reconfiguration.
+- **Browser-trust fence + dual admission.** Requests must pass loopback socket, loopback `Host` (DNS-rebinding defense), `Sec-Fetch-Site`, and same-authority `Origin` checks (`403` otherwise), and then present either the per-launch 32-byte Bearer `token` or an authenticated DSH `connection.admit` / `requestRejection` owner session (`401`/`403` fail-closed).
 
 ## Install
 
@@ -67,7 +67,7 @@ Then mount it by absolute path in your profile's `cordis.patch.yml`:
 Restart the desktop app, then confirm the endpoint file exists:
 
 ```json
-{ "origin": "http://127.0.0.1:49213", "pid": 12345, "at": "2026-01-01T00:00:00.000Z" }
+{ "origin": "http://127.0.0.1:49213", "token": "<per-launch-token>", "pid": 12345, "at": "2026-01-01T00:00:00.000Z" }
 ```
 
 ## API
@@ -110,14 +110,16 @@ JSON body, 4 MiB max.
 }
 ```
 
-Errors: `{ "ok": false, "error": { "code", "message" } }` with codes `bad-request` (400), `forbidden` (400), `method-not-allowed` (405), `session/agent-unavailable` (400), `gateway/internal` (500).
+Errors: `{ "ok": false, "error": { "code", "message" } }` with codes `bad-request` (400), `unauthorized` (401), `forbidden` (403), `method-not-allowed` (405), `session/agent-unavailable` (400), `gateway/internal` (500).
 
 ## Example
 
 ```bash
 ORIGIN=$(node -p "require(process.env.DSH_HOME + '/gui-turn.endpoint.json').origin")
+TOKEN=$(node -p "require(process.env.DSH_HOME + '/gui-turn.endpoint.json').token")
 curl -s "$ORIGIN/gui-turn/turn" \
   -H 'content-type: application/json' \
+  -H "authorization: Bearer $TOKEN" \
   -d '{"prompt":"Summarise this repository in one sentence"}'
 ```
 
@@ -125,7 +127,9 @@ See [`examples/`](./examples) for a Node client with endpoint discovery.
 
 ## Security model
 
-Loopback callers only; cross-origin requests refused; global tools denied unless explicitly allow-listed; every per-turn resource disposed in `finally`. Do not reverse-proxy this route to the public internet.
+- **Browser-trust fence (`403`)**: Loopback `remoteAddress` only, loopback `Host` header required (blocks DNS rebinding), `Sec-Fetch-Site` cross-site requests refused, and any `Origin` header must be an `http(s)` URL matching `Host` (rejects `Origin: null` and cross-origin callers).
+- **Fail-closed identity (`401` / `403`)**: Local processes authenticate with the per-launch 32-byte `token` written (`0600`) to `$DSH_HOME/gui-turn.endpoint.json` (`Authorization: Bearer <token>`, compared via `timingSafeEqual`). Callers without an `Authorization` header are delegated to DSH `connection.admit(req)` (or `connection.requestRejection(req)` on older hosts) requiring an `owner` peer; absent `connection` fails closed (`401`).
+- **Fail-closed tools & cleanup**: Global tools are denied unless allow-listed; every per-turn resource is disposed in `finally`. Do not reverse-proxy this route to the public internet.
 
 ## Limitations
 

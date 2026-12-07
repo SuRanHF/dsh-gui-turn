@@ -54,8 +54,8 @@
 - **工具默认不放行**：不给 `allowedTools` 时，只有本轮 `mcpServers` 注册的工具可见，桌面端全局工具（shell、文件、插件管理）一律被 `restrict()` 屏蔽。
 - **人设按轮注入**：`systemPrompt` 作为 order 120 的系统提示段落加入，`interpolate: false`。
 - **MCP 即插即用**：每个 `mcpServers` 项映射成 `dsh-mcp-client` 配置（stdio 或 URL），本轮结束连接即关。
-- **端点自动发现**：把 `{origin, pid, at}` 写进 `$DSH_HOME/gui-turn.endpoint.json`，App 换端口重启也不用改配置。
-- **只认 loopback**：非 `127.0.0.1` / `::1` 直接 `403`；`Origin` 头与 App 不同源的跨站请求同样拒绝。
+- **端点自动发现与凭据**：把 `{origin, token, pid, at}` 以 `0600` 权限写进 `$DSH_HOME/gui-turn.endpoint.json`，App 换端口重启也不用改配置。
+- **双轨宿主准入 + 浏览器防线**：先校验 loopback socket、`Host` 防 DNS 重绑定、`Sec-Fetch-Site` 与同源 `Origin`（不通过即 `403`）；再校验随端点文件下发的每次启动随机 32 字节 Bearer token（或 DSH 宿主 `connection.admit` / `requestRejection` owner 会话），未授权/缺失一律 fail-closed 返回 `401`/`403`。
 
 ## 安装
 
@@ -94,8 +94,8 @@ git clone https://github.com/SuRanHF/dsh-gui-turn.git
 3. 重启桌面端，确认端点文件生成：
 
    ```json
-   // $DSH_HOME/gui-turn.endpoint.json
-   { "origin": "http://127.0.0.1:49213", "pid": 12345, "at": "2026-01-01T00:00:00.000Z" }
+   // $DSH_HOME/gui-turn.endpoint.json (0600)
+   { "origin": "http://127.0.0.1:49213", "token": "<per-launch-token>", "pid": 12345, "at": "2026-01-01T00:00:00.000Z" }
    ```
 
 ## API
@@ -152,7 +152,8 @@ git clone https://github.com/SuRanHF/dsh-gui-turn.git
 | code | HTTP | 触发条件 |
 | --- | --- | --- |
 | `bad-request` | 400 | 体过大 / 非 JSON / `prompt` 为空 |
-| `forbidden` | 400 | 非 loopback 调用或跨源请求 |
+| `unauthorized` | 401 | 缺失或无效的 Bearer token，或未通过 DSH 宿主准入 |
+| `forbidden` | 403 | 非 loopback 调用、异常 `Host`（DNS 重绑定）、`Sec-Fetch-Site` 跨站、`Origin` 不匹配/不透明或非 owner peer |
 | `method-not-allowed` | 405 | 非 POST |
 | `session/agent-unavailable` | 400 | 会话拿不到 agent context |
 | `gateway/internal` | 500 | 其他内部异常 |
@@ -163,8 +164,10 @@ git clone https://github.com/SuRanHF/dsh-gui-turn.git
 
 ```bash
 ORIGIN=$(node -p "require(process.env.DSH_HOME + '/gui-turn.endpoint.json').origin")
+TOKEN=$(node -p "require(process.env.DSH_HOME + '/gui-turn.endpoint.json').token")
 curl -s "$ORIGIN/gui-turn/turn" \
   -H 'content-type: application/json' \
+  -H "authorization: Bearer $TOKEN" \
   -d '{"prompt":"用一句话说明这个仓库干什么"}'
 ```
 
@@ -194,9 +197,11 @@ curl -s "$ORIGIN/gui-turn/turn" \
 
 ## 安全模型
 
-- **只有本机**：`remoteAddress` 必须是 `127.0.0.1` / `::1`，否则 `403`。不要反代到公网。
-- **跨站拒绝**：请求带 `Origin` 且不等于 App 自身 origin 时拒绝，避免浏览器页面顺手打一枪。
-- **工具最小可见**：不传 `allowedTools` 就只给本轮 MCP 工具；能执行命令、读文件、改插件的全局工具不会因为一条 curl 就交出去。
+- **浏览器防线（403）**：`remoteAddress` 必须是 `127.0.0.1` / `::1`；`Host` 头必须解析为 loopback 主机名（防 DNS 重绑定）；禁止 `Sec-Fetch-Site` 跨站请求；请求携带 `Origin` 时必须是与 `Host` 同源的 `http(s)` URL（拒绝 `Origin: null` 等不透明来源）。不要反代到公网。
+- **双轨准入校验（401 / 403，Fail-Closed）**：
+  - 本地脚本 / 机器人进程通过读取 `$DSH_HOME/gui-turn.endpoint.json`（权限 `0600`）中的每次启动随机 32 字节 `token`，在请求头携带 `Authorization: Bearer <token>`（`timingSafeEqual` 常量时间比对）。
+  - 未携带 `Authorization` 头的宿主同页调用走 DSH 原生 `connection.admit(req)`（兼容旧版 `connection.requestRejection(req)`），仅放行 `owner` peer；没有有效 token 且 `connection` 缺失/拒绝时一律 fail-closed 返回 `401`/`403`。
+- **工具最小可见**：不传 `allowedTools` 就只给本轮 MCP 工具；能执行命令、读文件、改插件的全局工具不会因为一条请求就交出去。
 - **无残留**：本轮注入的一切都在 `finally` 里释放，异常与超时路径同样释放。
 
 ## 常见问题（FAQ）

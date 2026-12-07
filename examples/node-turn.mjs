@@ -10,18 +10,26 @@ import { join } from 'node:path'
 
 const endpointFile = join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'gui-turn.endpoint.json')
 
-async function resolveOrigin() {
-  if (process.env.DSH_GUI_ORIGIN) return process.env.DSH_GUI_ORIGIN.replace(/\/+$/, '')
-  const { origin } = JSON.parse(await readFile(endpointFile, 'utf8'))
-  return String(origin).replace(/\/+$/, '')
+async function resolveEndpoint() {
+  if (process.env.DSH_GUI_ORIGIN) {
+    return {
+      origin: process.env.DSH_GUI_ORIGIN.replace(/\/+$/, ''),
+      token: process.env.DSH_GUI_TOKEN ?? '',
+    }
+  }
+  const { origin, token = '' } = JSON.parse(await readFile(endpointFile, 'utf8'))
+  return { origin: String(origin).replace(/\/+$/, ''), token: process.env.DSH_GUI_TOKEN ?? String(token) }
 }
 
 const prompt = process.argv.slice(2).join(' ').trim() || 'ping'
-const origin = await resolveOrigin()
+const { origin, token } = await resolveEndpoint()
+
+const headers = { 'content-type': 'application/json' }
+if (token) headers.authorization = `Bearer ${token}`
 
 const response = await fetch(origin + '/gui-turn/turn', {
   method: 'POST',
-  headers: { 'content-type': 'application/json' },
+  headers,
   body: JSON.stringify({
     prompt,
     // systemPrompt: '你是一个简洁的助手。',

@@ -6,8 +6,8 @@
 
 - 宿主：DeepSeek Harness 桌面端（Electron），需要 `webServer`、`sessionController`、`workspaceRegistry` 三个服务。
 - 接口：`POST http://127.0.0.1:<port>/gui-turn/turn`，JSON body，上限 4 MiB。
-- 端点发现：`$DSH_HOME/gui-turn.endpoint.json` 内含 `{origin, pid, at}`。
-- 只接受 loopback 调用（`127.0.0.1` / `::1`），跨源与远端一律 `403`。
+- 端点发现与凭据：`$DSH_HOME/gui-turn.endpoint.json`（`0600`）内含 `{origin, token, pid, at}`。
+- 浏览器防线 + 双轨准入：校验 loopback socket、loopback `Host`（防 DNS 重绑定）、`Sec-Fetch-Site` 与同源 `Origin`（不通过 `403`），再校验 `Authorization: Bearer <token>` 或 DSH 宿主 `connection.admit` / `requestRejection` owner 会话（未授权 fail-closed 返回 `401`/`403`）。
 - 工具默认不放行：不传 `allowedTools` 时只有本轮 MCP 工具可见。
 - 每轮资源在 `finally` 释放，人设、MCP 连接、工具白名单不跨轮残留。
 - 语言：JavaScript（ESM），无第三方依赖；许可证 MIT。

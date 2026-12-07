@@ -13,9 +13,10 @@
  *   - `mcpServers`   → one MCP client plugin instance per server
  * Everything is disposed in `finally`, including timeout and error paths.
  */
-import { randomUUID } from 'node:crypto';
-import { realpath, unlink, writeFile } from 'node:fs/promises';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { chmod, mkdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const ROUTE_PATH = '/gui-turn/turn';
@@ -23,13 +24,14 @@ const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MCP_PACKAGE = '@deepseek-ai/dsh-mcp-client/lib/index.js';
 
 class TurnError extends Error {
-  constructor(code, message) {
+  constructor(code, message, status = 400) {
     super(message);
     this.code = code;
+    this.status = status;
   }
 }
 
-const fail = (code, message) => new TurnError(code, message);
+const fail = (code, message, status = 400) => new TurnError(code, message, status);
 
 async function readJsonBody(req) {
   const chunks = [];
@@ -58,15 +60,138 @@ function sendJson(res, status, value) {
   res.end(body);
 }
 
-function assertLocalCaller(req, origin) {
-  const address = req.socket.remoteAddress;
+export function isLoopbackHostname(hostname) {
+  if (typeof hostname !== 'string' || hostname === '') return false;
+  const lower = hostname.toLowerCase();
+  if (lower === 'localhost' || lower === '[::1]') return true;
+  const parts = lower.split('.');
+  return parts.length === 4
+    && parts[0] === '127'
+    && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+}
+
+function headerValue(headers, name) {
+  if (!headers) return undefined;
+  if (typeof headers.get === 'function') {
+    const value = headers.get(name);
+    return value === null ? undefined : value;
+  }
+  const value = headers[name] ?? headers[name.toLowerCase()];
+  return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * Browser-trust fence aligned with DSH `@deepseek-ai/dsh-client-connection`:
+ * blocks non-loopback sockets, DNS rebinding via Host, cross-site Fetch metadata,
+ * and cross-origin or opaque Origin headers.
+ */
+export function assertBrowserTrustFence(req) {
+  const address = req?.socket?.remoteAddress;
   if (address !== '127.0.0.1' && address !== '::1' && address !== '::ffff:127.0.0.1') {
-    throw fail('forbidden', 'only a loopback caller may drive a turn');
+    throw fail('forbidden', 'only a loopback caller may drive a turn', 403);
   }
-  const requestOrigin = req.headers.origin;
-  if (requestOrigin !== undefined && requestOrigin !== origin) {
-    throw fail('forbidden', 'cross-origin turn requests are refused');
+
+  const rawHost = headerValue(req.headers, 'host');
+  if (typeof rawHost !== 'string' || rawHost.trim() === '' || /[\s/?#@\\]/.test(rawHost)) {
+    throw fail('forbidden', 'missing or invalid loopback Host header', 403);
   }
+  let hostUrl;
+  try {
+    hostUrl = new URL(`http://${rawHost}`);
+  } catch {
+    throw fail('forbidden', 'invalid Host header', 403);
+  }
+  if (!isLoopbackHostname(hostUrl.hostname)) {
+    throw fail('forbidden', 'non-loopback Host header is refused', 403);
+  }
+
+  const secFetchSite = headerValue(req.headers, 'sec-fetch-site');
+  if (secFetchSite !== undefined) {
+    const normalizedSite = secFetchSite.trim().toLowerCase();
+    if (normalizedSite !== 'same-origin' && normalizedSite !== 'none') {
+      throw fail('forbidden', 'cross-site turn requests are refused', 403);
+    }
+  }
+
+  const rawOrigin = headerValue(req.headers, 'origin');
+  if (rawOrigin !== undefined) {
+    let originUrl;
+    try {
+      originUrl = new URL(rawOrigin);
+    } catch {
+      throw fail('forbidden', 'invalid Origin header', 403);
+    }
+    if (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') {
+      throw fail('forbidden', 'non-http Origin header is refused', 403);
+    }
+    let normalizedHost;
+    try {
+      normalizedHost = new URL(`${originUrl.protocol}//${rawHost}`).host;
+    } catch {
+      throw fail('forbidden', 'invalid Host header', 403);
+    }
+    if (originUrl.host !== normalizedHost) {
+      throw fail('forbidden', 'cross-origin turn requests are refused', 403);
+    }
+  }
+}
+
+/**
+ * Fail-closed request admission for POST /gui-turn/turn:
+ *   1. Enforce the Host/Origin/Sec-Fetch-Site browser-trust fence (403).
+ *   2. Require either the per-launch 0600 Bearer token from gui-turn.endpoint.json
+ *      or an authenticated DSH host owner session via connection.admit / requestRejection.
+ */
+export function authorizeTurnRequest(req, { token, connection } = {}) {
+  assertBrowserTrustFence(req);
+
+  const auth = headerValue(req.headers, 'authorization');
+  if (auth !== undefined) {
+    const match = /^Bearer\s+(\S+)$/i.exec(auth.trim());
+    if (!match || typeof token !== 'string' || token === '') {
+      throw fail('unauthorized', 'invalid authorization header', 401);
+    }
+    const actual = Buffer.from(match[1], 'utf8');
+    const expected = Buffer.from(token, 'utf8');
+    if (actual.byteLength !== expected.byteLength || !timingSafeEqual(actual, expected)) {
+      throw fail('unauthorized', 'invalid bearer token', 401);
+    }
+    return { via: 'bearer' };
+  }
+
+  if (connection && typeof connection.admit === 'function') {
+    let verdict;
+    try {
+      verdict = connection.admit(req);
+    } catch {
+      throw fail('unauthorized', 'DSH host admission unavailable', 401);
+    }
+    if (verdict && typeof verdict === 'object' && 'rejection' in verdict) {
+      const status = verdict.rejection === 403 ? 403 : 401;
+      throw fail(status === 403 ? 'forbidden' : 'unauthorized', 'request rejected by DSH host admission', status);
+    }
+    if (verdict && typeof verdict === 'object' && verdict.peer && typeof verdict.peer === 'object'
+      && (!verdict.peer.principal || verdict.peer.principal.kind === 'owner')) {
+      return { via: 'dsh-admit' };
+    }
+    throw fail('forbidden', 'non-owner DSH peer refused', 403);
+  }
+
+  if (connection && typeof connection.requestRejection === 'function') {
+    let rejection;
+    try {
+      rejection = connection.requestRejection(req);
+    } catch {
+      throw fail('unauthorized', 'DSH host admission unavailable', 401);
+    }
+    if (rejection === undefined) {
+      return { via: 'dsh-request-rejection' };
+    }
+    const status = rejection === 403 ? 403 : 401;
+    throw fail(status === 403 ? 'forbidden' : 'unauthorized', 'request rejected by DSH host admission', status);
+  }
+
+  throw fail('unauthorized', 'missing bearer token or DSH host session', 401);
 }
 
 /**
@@ -151,6 +276,7 @@ export function apply(ctx) {
   ctx.inject(['webServer', 'sessionController', 'workspaceRegistry'], (ctx) => {
     const controller = ctx.sessionController;
     const registry = ctx.workspaceRegistry;
+    const launchToken = randomBytes(32).toString('base64url');
 
     /** Resolve the Workspace that owns one directory, so a new Session lands in it. */
     const workspaceForDirectory = async (directory) => {
@@ -436,14 +562,19 @@ export function apply(ctx) {
             sendJson(res, 405, { ok: false, error: { code: 'method-not-allowed', message: 'POST only' } });
             return;
           }
-          assertLocalCaller(req, ctx.webServer.getOrigin());
+          authorizeTurnRequest(req, {
+            token: launchToken,
+            connection: typeof ctx.get === 'function' ? ctx.get('connection') : undefined,
+          });
           const body = await readJsonBody(req);
           sendJson(res, 200, { ok: true, value: await runTurn(body) });
         } catch (error) {
-          const code = error instanceof TurnError ? error.code : 'gateway/internal';
+          const isTurn = error instanceof TurnError;
+          const code = isTurn ? error.code : 'gateway/internal';
+          const status = isTurn ? error.status : 500;
           const message = error instanceof Error ? error.message : String(error);
           ctx.logger.warn(`dsh-gui-turn: turn failed: ${message}`);
-          sendJson(res, code === 'gateway/internal' ? 500 : 400, { ok: false, error: { code, message } });
+          sendJson(res, status, { ok: false, error: { code, message } });
         }
       },
     };
@@ -456,11 +587,14 @@ export function apply(ctx) {
     };
     const publish = async () => {
       try {
+        const target = endpointFile();
+        await mkdir(dirname(target), { recursive: true });
         await writeFile(
-          endpointFile(),
-          JSON.stringify({ origin: ctx.webServer.getOrigin(), pid: process.pid, at: new Date().toISOString() }, null, 2),
-          'utf8',
+          target,
+          JSON.stringify({ origin: ctx.webServer.getOrigin(), token: launchToken, pid: process.pid, at: new Date().toISOString() }, null, 2),
+          { encoding: 'utf8', mode: 0o600 },
         );
+        await chmod(target, 0o600).catch(() => {});
       } catch (error) {
         ctx.logger.warn(`dsh-gui-turn: could not publish endpoint file: ${error?.message ?? error}`);
       }
