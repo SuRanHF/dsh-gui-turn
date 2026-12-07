@@ -6,6 +6,8 @@ A tiny DSH plugin that mounts one loopback HTTP route inside the desktop app. Yo
 
 > 中文说明见 [README.md](./README.md)。
 
+> Companion project: Looking for a full multi-bot QQ Agent Hub (OneBot v11, human-like chat bubbles/mood/memory, and 6 optional plugins) that natively drives `dsh-gui-turn`? See **[SuRanHF/qq-agent-hub](https://github.com/SuRanHF/qq-agent-hub)** (`dsh` engine supports `dsh-gui-turn` v1.1.0 Bearer auth out of the box).
+
 ## Why
 
 The desktop app's `/api/*` namespace answers `401` to outside processes: the page token is injected at boot and never leaves the renderer. So a bot, cron job, or local tool that wants to reuse the model, persona and tools already configured in the desktop app cannot simply call HTTP.

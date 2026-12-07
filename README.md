@@ -4,6 +4,8 @@
 
 > English one-liner: **dsh-gui-turn is a DeepSeek Harness desktop plugin that exposes one full agent turn as a loopback HTTP route**, so any local process can reuse the app's model, persona and MCP tools without the page token that `/api/*` requires.
 
+> 配套多 Bot QQ 中枢：如果你想直接把这套路由接进 QQ 群聊/私聊（含拟人化分条、心情、记忆与五子棋/翻唱/语音等 6 个可选插件），参见同作者开源项目 **[SuRanHF/qq-agent-hub](https://github.com/SuRanHF/qq-agent-hub)**（内置 `dsh` 引擎原生支持 `dsh-gui-turn` v1.1.0 Bearer 鉴权）。
+
 ```
 外部进程  ──POST /gui-turn/turn──▶  dsh-gui-turn（在桌面端进程内）
                                      ├─ 注入本轮人设（systemPrompt）

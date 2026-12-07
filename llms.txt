@@ -15,6 +15,7 @@
 
 ## 文档
 
+- 配套多 Bot QQ 中枢：[SuRanHF/qq-agent-hub](https://github.com/SuRanHF/qq-agent-hub) — 同作者基于 OneBot v11 的开源模块化 QQ Agent 中枢，其 `dsh` 引擎原生消费 `dsh-gui-turn`（自动读取 `gui-turn.endpoint.json` 并附带 v1.1.0 Bearer token），提供气泡分条/心情/日记等拟人化能力与 6 个可选插件（五子棋/AI 翻唱/语音/梗百科/表情包/多 Bot 社交）。
 - [README（中文）](https://github.com/SuRanHF/dsh-gui-turn/blob/main/README.md)：定位、安装、完整 API、安全模型、FAQ。
 - [README (English)](https://github.com/SuRanHF/dsh-gui-turn/blob/main/README.en.md)：same content in English.
 - [Node 调用示例](https://github.com/SuRanHF/dsh-gui-turn/blob/main/examples/node-turn.mjs)：端点发现 + 发起一轮。
